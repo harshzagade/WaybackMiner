@@ -3194,3 +3194,107 @@ class TestParamFreqRollup(unittest.TestCase):
         buckets = wm.analyze(self._entries())
         parsed = json.loads(wm.render_json(buckets))
         self.assertEqual(parsed["param_freq"]["q"], 2)
+
+
+class TestOnlyHost(unittest.TestCase):
+    def _entries(self):
+        return [
+            {"original": "http://example.com/a", "statuscode": "200",
+             "timestamp": "20240101000000"},
+            {"original": "http://blog.example.com/b", "statuscode": "200",
+             "timestamp": "20240102000000"},
+            {"original": "https://blog.example.com/c", "statuscode": "200",
+             "timestamp": "20240103000000"},
+            {"original": "http://example.com:8080/d", "statuscode": "200",
+             "timestamp": "20240104000000"},
+            {"original": "example.com/schemeless", "statuscode": "200",
+             "timestamp": "20240105000000"},
+        ]
+
+    def test_keeps_only_named_host(self):
+        buckets = wm.analyze(self._entries(), only_host="blog.example.com")
+        self.assertEqual(buckets["all"], [
+            "http://blog.example.com/b",
+            "https://blog.example.com/c"])
+
+    def test_match_is_case_insensitive(self):
+        buckets = wm.analyze(self._entries(), only_host="BLOG.EXAMPLE.COM")
+        self.assertEqual(buckets["all"], [
+            "http://blog.example.com/b",
+            "https://blog.example.com/c"])
+
+    def test_port_is_ignored(self):
+        buckets = wm.analyze(self._entries(), only_host="example.com")
+        self.assertIn("http://example.com:8080/d", buckets["all"])
+
+    def test_sibling_subdomains_are_dropped(self):
+        buckets = wm.analyze(self._entries(), only_host="example.com")
+        self.assertNotIn("http://blog.example.com/b", buckets["all"])
+
+    def test_hostless_entries_are_dropped_when_filtered(self):
+        # a hostless URL has no host to match, so it is dropped under
+        # the filter — but kept with no filter
+        self.assertIn("example.com/schemeless",
+                      wm.analyze(self._entries())["all"])
+        self.assertNotIn("example.com/schemeless",
+                         wm.analyze(self._entries(),
+                                    only_host="example.com")["all"])
+
+    def test_rollups_follow_the_filter(self):
+        buckets = wm.analyze(self._entries(), only_host="blog.example.com")
+        self.assertEqual(buckets["subdomains"], {"blog.example.com": 2})
+        self.assertEqual(buckets["schemes"], {"http": 1, "https": 1})
+        self.assertEqual(buckets["depths"], {1: 2})
+
+    def test_filtered_rows_do_not_count_toward_min_captures(self):
+        # /a has 2 rows, but one is on blog.example.com, so with
+        # --only-host example.com only 1 counts — a threshold of 2
+        # must drop it
+        entries = [
+            {"original": "http://example.com/a", "statuscode": "200",
+             "timestamp": "20240101000000"},
+            {"original": "http://blog.example.com/a", "statuscode": "200",
+             "timestamp": "20240102000000"},
+        ]
+        buckets = wm.analyze(entries, min_captures=2,
+                             only_host="example.com")
+        self.assertEqual(buckets["all"], [])
+
+    def test_parse_normalizes_like_exclude_host(self):
+        self.assertEqual(wm.parse_only_host("blog.example.com"),
+                         "blog.example.com")
+        self.assertEqual(wm.parse_only_host("BLOG.Example.COM."),
+                         "blog.example.com")
+        self.assertEqual(wm.parse_only_host("https://blog.example.com:8080/x"),
+                         "blog.example.com")
+
+    def test_parse_rejects_bad_hosts(self):
+        for bad in ("", "not a host", "blog.example.com/path", "exa mple.com"):
+            with self.assertRaises(argparse.ArgumentTypeError):
+                wm.parse_only_host(bad)
+
+    @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
+    def test_cli_flag_flows_through(self, _):
+        # SAMPLE_CDX rows are all example.com, so --only-host
+        # example.com keeps everything and other.com keeps nothing
+        buf = io.StringIO()
+        with mock.patch("sys.stdout", buf):
+            rc = wm.main(["example.com", "--only-host", "other.com",
+                          "--js-only"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(buf.getvalue().strip(), "")
+        buf = io.StringIO()
+        with mock.patch("sys.stdout", buf):
+            rc = wm.main(["example.com", "--only-host", "example.com",
+                          "--js-only"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(buf.getvalue().strip(),
+                         "http://example.com/app.js")
+
+    @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
+    def test_cli_rejects_bad_hosts(self, _):
+        err = io.StringIO()
+        with mock.patch("sys.stderr", err):
+            with self.assertRaises(SystemExit) as cm:
+                wm.main(["example.com", "--only-host", "not a host"])
+        self.assertEqual(cm.exception.code, 2)

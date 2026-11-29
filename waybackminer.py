@@ -169,6 +169,17 @@ def parse_exclude_host(value):
     return host
 
 
+def parse_only_host(value):
+    """Parse '--only-host blog.example.com' into a normalized hostname.
+
+    The inverse of --exclude-host: keep only captures under this host.
+    Same normalization and fail-fast validation as parse_exclude_host
+    (case-insensitive, trailing dot stripped, scheme/port ignored),
+    so the two flags agree on what a hostname is.
+    """
+    return parse_exclude_host(value)
+
+
 def parse_exclude_path(value):
     """Parse '--exclude-path /admin/' into a path prefix to drop.
 
@@ -259,7 +270,8 @@ def parse_cdx_filter(value):
 
 
 def _passes_prefilters(url, ext, depth, inc, exc, exc_hosts, exc_paths,
-                       min_depth, max_depth, only_scheme=None):
+                       min_depth, max_depth, only_scheme=None,
+                       only_host=None):
     """True if a CDX row passes the pre-bucketing filters.
 
     Host, path-prefix, depth-range, scheme and extension filters, shared by the
@@ -269,6 +281,11 @@ def _passes_prefilters(url, ext, depth, inc, exc, exc_hosts, exc_paths,
     """
     if only_scheme is not None:
         if urllib.parse.urlparse(url).scheme.lower() != only_scheme:
+            return False
+    if only_host is not None:
+        entry_host = urllib.parse.urlparse(url).hostname
+        if (not entry_host
+                or entry_host.lower().rstrip(".") != only_host):
             return False
     entry_host = urllib.parse.urlparse(url).hostname
     if entry_host and entry_host.lower().rstrip(".") in exc_hosts:
@@ -438,7 +455,7 @@ def analyze(entries, include_exts=None, exclude_exts=None,
             interesting_exts=None, exclude_hosts=None,
             exclude_paths=None, min_depth=None, max_depth=None,
             min_captures=None, robots_disallow=None, robots_allow=None,
-            only_scheme=None):
+            only_scheme=None, only_host=None):
     """Split entries into js / params / param_names / interesting / all buckets
     (deduped, sorted), plus a first_seen/last_seen timeline per URL from the
     CDX `timestamp` field (timestamps are zero-padded YYYYMMDDHHMMSS, so
@@ -473,6 +490,14 @@ def analyze(entries, include_exts=None, exclude_exts=None,
     Applied before bucketing, like the other filters, so every mode,
     rollup, and --json/--csv stays consistent; the `schemes` rollup of
     a filtered run has a single key.
+    only_host: keep only entries whose hostname is this value (exact
+    match, case-insensitive, ports ignored), the inverse of
+    exclude_hosts, so a run focuses on one subdomain's archived
+    surface. Hostless entries have no host to match, so they are
+    dropped when a host is given. Applied before bucketing, like the
+    other filters, so every mode, rollup, and --json/--csv stays
+    consistent; the `subdomains` rollup of a filtered run has a single
+    key.
     All default to None, meaning
     no filtering and the built-in interesting set.
 
@@ -616,6 +641,7 @@ def analyze(entries, include_exts=None, exclude_exts=None,
     inc = set(include_exts or ())
     exc = set(exclude_exts or ())
     exc_hosts = {h.lower().rstrip(".") for h in (exclude_hosts or ())}
+    only_host = only_host.lower().rstrip(".") if only_host else None
     exc_paths = list(exclude_paths or ())
     interesting = (set(interesting_exts) if interesting_exts is not None
                    else INTERESTING_EXTS)
@@ -657,7 +683,8 @@ def analyze(entries, include_exts=None, exclude_exts=None,
                                       _url_depth(pre_url), inc, exc,
                                       exc_hosts, exc_paths,
                                       min_depth, max_depth,
-                                      only_scheme=only_scheme):
+                                      only_scheme=only_scheme,
+                                      only_host=only_host):
                 continue
             prepass_counts[pre_url] = prepass_counts.get(pre_url, 0) + 1
     for e in entries:
@@ -668,7 +695,8 @@ def analyze(entries, include_exts=None, exclude_exts=None,
         ext = _ext(url)
         if not _passes_prefilters(url, ext, depth, inc, exc, exc_hosts,
                                   exc_paths, min_depth, max_depth,
-                                  only_scheme=only_scheme):
+                                  only_scheme=only_scheme,
+                                  only_host=only_host):
             continue
         if (min_captures is not None
                 and prepass_counts.get(url, 0) < min_captures):
@@ -1549,6 +1577,16 @@ def main(argv=None):
                          "https' on the current surface); applied before "
                          "bucketing so all modes and --json/--csv stay "
                          "consistent; anything else fails fast with exit 2")
+    ap.add_argument("--only-host", dest="only_host",
+                    type=parse_only_host, default=None, metavar="HOST",
+                    help="keep only archived URLs under this host, e.g. "
+                         "'--only-host blog.example.com' (exact hostname "
+                         "match, case-insensitive, ports ignored; the "
+                         "inverse of --exclude-host, for focusing on one "
+                         "subdomain's archived surface); applied before "
+                         "bucketing so all modes and --json/--csv stay "
+                         "consistent; a bad hostname fails fast with "
+                         "exit 2")
     ap.add_argument("--interesting-exts", dest="interesting_exts",
                     type=parse_extensions, default=None, metavar="EXTS",
                     help="override the built-in interesting-file extension set, "
@@ -1602,7 +1640,8 @@ def main(argv=None):
                       min_depth=args.min_depth, max_depth=args.max_depth,
                       min_captures=args.min_captures,
                       robots_disallow=disallows, robots_allow=allows,
-                      only_scheme=args.only_scheme)
+                      only_scheme=args.only_scheme,
+                      only_host=args.only_host)
     print_report(buckets, js_only=args.js_only, params_only=args.params_only,
                  interesting_only=args.interesting_only, json_only=args.json,
                  subdomains_only=args.subdomains_only, csv_only=args.csv,

@@ -4,6 +4,16 @@ All notable changes to WaybackMiner are documented here.
 
 ## [Unreleased]
 ### Added
+- `--only-host HOST` filter: keep only archived URLs under one host
+  (exact hostname match, case-insensitive, ports ignored) — the
+  inverse of `--exclude-host`, for focusing on a single subdomain's
+  archived surface. It is applied before bucketing so every mode,
+  rollup, and `--json`/`--csv` stays consistent (the `subdomains`
+  rollup of a filtered run has a single key); hostless URLs are
+  dropped when a host is given, and a bad hostname fails fast with
+  exit 2. The same normalization as `--exclude-host` is shared via
+  `parse_only_host()`, and filtered-out rows never count toward a
+  URL's `--min-captures` total.
 - Param-name frequency rollup: counts deduped URLs per query-parameter
   name (a `[=] Parameter names` section in the text summary, top 20,
   count desc then name asc, with an "... and N more" line past 20) so

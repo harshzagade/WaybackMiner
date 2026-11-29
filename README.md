@@ -138,6 +138,15 @@ bucketing so every mode, rollup, and `--json`/`--csv` stays consistent
 URLs are dropped when a scheme is given, and anything but `http` or
 `https` fails fast with exit 2.
 
+`--only-host HOST` keeps only URLs under one host — the inverse of
+`--exclude-host`, for focusing on a single subdomain's archived
+surface (e.g. `--only-host blog.example.com`). The match is an exact
+hostname match, case-insensitive, with ports ignored; sibling
+subdomains are dropped, hostless URLs are dropped, and a bad hostname
+fails fast with exit 2. It is applied before bucketing so every mode,
+rollup, and `--json`/`--csv` stays consistent (the `subdomains`
+rollup of a filtered run has a single key).
+
 It also rolls them up by first-capture year (a `[=] First-seen years`
 section counting deduped URLs per year of first capture, so you can see
 when the archived surface grew); the `--json` report carries the same
