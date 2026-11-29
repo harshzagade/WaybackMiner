@@ -145,7 +145,7 @@ class TestCli(unittest.TestCase):
                                      "schemes", "largest_captures",
                                      "longest_urls",
                                      "most_captured", "size_bands",
-                                     "first_segments",
+                                     "first_segments", "param_freq",
                                      "stale", "newest", "capture_gaps",
                                      "status_changes",
                                      "digest_clusters",
@@ -3126,3 +3126,71 @@ class TestTimelineOnly(unittest.TestCase):
             self.assertIn(
                 "http://example.com/app.js 20240102000000 20240105000000",
                 lines)
+
+
+class TestParamFreqRollup(unittest.TestCase):
+    def _entries(self):
+        return [
+            {"original": "http://example.com/search?q=test", "statuscode": "200"},
+            {"original": "http://example.com/search?q=other&page=2",
+             "statuscode": "200"},
+            {"original": "http://example.com/list?page=1&lang=en",
+             "statuscode": "200"},
+            {"original": "http://example.com/about", "statuscode": "200"},
+            {"original": "http://example.com/search?q=test", "statuscode": "200"},
+        ]
+
+    def test_counts_deduped_urls_per_param_name(self):
+        buckets = wm.analyze(self._entries())
+        self.assertEqual(buckets["param_freq"],
+                         {"q": 2, "page": 2, "lang": 1})
+
+    def test_sorted_by_count_desc_then_name(self):
+        buckets = wm.analyze(self._entries())
+        self.assertEqual(list(buckets["param_freq"]),
+                         ["page", "q", "lang"])
+
+    def test_repeated_param_in_one_url_counts_once(self):
+        buckets = wm.analyze([
+            {"original": "http://example.com/a?id=1&id=2", "statuscode": "200"},
+        ])
+        self.assertEqual(buckets["param_freq"], {"id": 1})
+
+    def test_duplicate_capture_does_not_recount(self):
+        # the /search?q=test row appears twice (a re-capture), but the
+        # URL is deduped, so "q" counts 2 URLs, not 3 rows
+        buckets = wm.analyze(self._entries())
+        self.assertEqual(buckets["param_freq"]["q"], 2)
+
+    def test_empty_when_no_params(self):
+        buckets = wm.analyze([
+            {"original": "http://example.com/about", "statuscode": "200"},
+        ])
+        self.assertEqual(buckets["param_freq"], {})
+
+    def test_rollup_follows_ext_filter(self):
+        buckets = wm.analyze(self._entries(), include_exts=[".php"])
+        self.assertEqual(buckets["param_freq"], {})
+
+    def test_summary_shows_param_freq_section(self):
+        buckets = wm.analyze(self._entries())
+        buf = io.StringIO()
+        with mock.patch("sys.stdout", buf):
+            wm.print_report(buckets)
+        out = buf.getvalue()
+        self.assertIn("[=] Parameter names", out)
+        self.assertIn("q", out)
+
+    def test_summary_hides_section_when_empty(self):
+        buckets = wm.analyze([
+            {"original": "http://example.com/about", "statuscode": "200"},
+        ])
+        buf = io.StringIO()
+        with mock.patch("sys.stdout", buf):
+            wm.print_report(buckets)
+        self.assertNotIn("[=] Parameter names", buf.getvalue())
+
+    def test_json_includes_param_freq(self):
+        buckets = wm.analyze(self._entries())
+        parsed = json.loads(wm.render_json(buckets))
+        self.assertEqual(parsed["param_freq"]["q"], 2)

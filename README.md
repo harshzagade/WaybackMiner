@@ -23,6 +23,7 @@ touches the target itself.
 - **Extension rollup** — archived-URL counts per file extension, so the makeup of the archived surface is visible at a glance
 - **Response-size rollup** — archived-URL counts per CDX length band (<10KB, 10-100KB, 100KB-1MB, >1MB), so the payload-size makeup of the archived surface is visible at a glance
 - **First-path-segment rollup** — archived-URL counts per top-level path segment, so the biggest site sections stand out at a glance
+- **Parameter-name frequency rollup** — archived-URL counts per query-parameter name, so the most-used parameters surface at a glance
 - **robots.txt drift** (opt-in `--robots-drift`) — archived URLs that the domain's current robots.txt now blocks
 
 ## Install
@@ -166,6 +167,14 @@ so a legacy http-only slice of the archived surface stands out against
 the https majority; the `--json` report carries the same counts under
 the `schemes` key. Schemes are lowercased, and scheme-less entries land
 under `?`.
+
+It also counts deduped URLs per query-parameter name (a `[=] Parameter
+names` section, top 20, count desc) so the most-used parameters surface
+at a glance — the parameter a tester should probe first; the `--json`
+report carries the same counts under the `param_freq` key. A URL carrying
+the same parameter twice counts once for that name, so the rollup is
+about how widely a parameter is used across the archived surface, not
+how often it repeats inside one URL.
 
 It also flags paths served under two or more hosts (a `[=] Shared paths`
 section, host count desc — mirrors and staging copies of the same path);

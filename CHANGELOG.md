@@ -4,6 +4,14 @@ All notable changes to WaybackMiner are documented here.
 
 ## [Unreleased]
 ### Added
+- Param-name frequency rollup: counts deduped URLs per query-parameter
+  name (a `[=] Parameter names` section in the text summary, top 20,
+  count desc then name asc, with an "... and N more" line past 20) so
+  the most-used parameters surface at a glance; the `--json` report
+  carries the same counts under the `param_freq` key. A URL carrying
+  the same parameter twice counts once for that name, and the counts
+  are computed after the include/exclude/depth filters, like the other
+  rollups.
 - `--dump-gaps FILE` per-bucket dump flag: writes the capture-gaps
   bucket to FILE, one `url first_seen last_seen gap_days` row per line
   (the URL and the capture span in whole days, longest gap first),

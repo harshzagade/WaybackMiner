@@ -602,6 +602,16 @@ def analyze(entries, include_exts=None, exclude_exts=None,
     segment asc, so the biggest site sections — /blog vs /admin vs
     /shop — stand out at a glance. Segment counts are computed after
     the include/exclude/depth filters, like the other rollups.
+
+    The `param_freq` bucket maps each query-parameter name to the count
+    of deduped URLs carrying it, sorted by count desc then name asc
+    (same ordering as the extension rollup), so the most-used parameters
+    surface at a glance — the parameter a tester should probe first.
+    A URL carrying the same parameter twice still counts once for that
+    name: the rollup is about how widely a parameter is used across
+    the archived surface, not how often it repeats inside one URL.
+    Param-name counts are computed after the include/exclude/depth
+    filters, like the other rollups.
     """
     inc = set(include_exts or ())
     exc = set(exclude_exts or ())
@@ -620,6 +630,7 @@ def analyze(entries, include_exts=None, exclude_exts=None,
     depth_counts = {}
     ext_counts = {}
     segment_counts = {}
+    param_freq_counts = {}
     mimetype_counts = {}
     scheme_counts = {}
     digest_groups = {}
@@ -722,8 +733,14 @@ def analyze(entries, include_exts=None, exclude_exts=None,
         query = urllib.parse.urlparse(url).query
         if query:
             buckets["params"].append(url)
-            for name, _value in urllib.parse.parse_qsl(query, keep_blank_values=True):
-                param_names.add(name)
+            # distinct names only: a URL with ?id=1&id=2 counts once
+            # for "id" — the frequency rollup is about how widely a
+            # parameter is used, not how often it repeats in one URL
+            names = {name for name, _value in urllib.parse.parse_qsl(
+                query, keep_blank_values=True)}
+            param_names |= names
+            for name in names:
+                param_freq_counts[name] = param_freq_counts.get(name, 0) + 1
         if ext in interesting:
             buckets["interesting"].append(url)
     buckets["param_names"] = sorted(param_names)
@@ -765,6 +782,13 @@ def analyze(entries, include_exts=None, exclude_exts=None,
     buckets["first_segments"] = {s: segment_counts[s] for s in
                                  sorted(segment_counts,
                                         key=lambda s: (-segment_counts[s], s))}
+    # param-name frequency: query-param name -> count of deduped URLs
+    # carrying it, sorted by count desc then name asc (same ordering as
+    # the extension rollup); a URL counts once per name even when the
+    # name repeats in its query string
+    buckets["param_freq"] = {n: param_freq_counts[n] for n in
+                             sorted(param_freq_counts,
+                                    key=lambda n: (-param_freq_counts[n], n))}
     # mimetype rollup: mimetype -> count of deduped URLs, sorted by count
     # desc then mimetype asc (same ordering as the subdomain rollup)
     buckets["mimetypes"] = {m: mimetype_counts[m] for m in
@@ -867,7 +891,7 @@ def analyze(entries, include_exts=None, exclude_exts=None,
         if k not in ("param_names", "timeline", "url_status", "subdomains",
                      "statuses", "depths", "years", "extensions",
                      "mimetypes", "schemes", "size_bands",
-                     "first_segments",
+                     "first_segments", "param_freq",
                      "largest_captures", "longest_urls", "most_captured", "stale",
                      "newest", "capture_gaps", "status_changes",
                      "digest_clusters", "robots_drift", "shared_paths",
@@ -1274,6 +1298,13 @@ def print_report(buckets, js_only=False, params_only=False, interesting_only=Fal
             print(f"  {count:>6}  {label}")
         if len(buckets["first_segments"]) > 20:
             print(f"  ... and {len(buckets['first_segments']) - 20} more")
+    if buckets["param_freq"]:
+        print("\n[=] Parameter names (deduped URLs per query-param name, "
+              "top 20):")
+        for name, count in list(buckets["param_freq"].items())[:20]:
+            print(f"  {count:>6}  {name}")
+        if len(buckets["param_freq"]) > 20:
+            print(f"  ... and {len(buckets['param_freq']) - 20} more")
     if buckets["schemes"]:
         print("\n[=] Schemes (deduped URLs per scheme):")
         for scheme, count in buckets["schemes"].items():
