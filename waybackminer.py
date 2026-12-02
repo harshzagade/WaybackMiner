@@ -231,6 +231,22 @@ def parse_min_captures(value):
     return int(value)
 
 
+def parse_min_length(value):
+    """Parse '--min-length 100' into a positive int URL length.
+
+    A threshold below 1 would keep every URL (0) or nothing sensible,
+    so it fails fast like the other CLI validations.
+    Raises argparse.ArgumentTypeError on bad input so argparse exits 2
+    with a usage error.
+    """
+    value = value.strip()
+    if not value.isdigit() or int(value) < 1:
+        raise argparse.ArgumentTypeError(
+            f"invalid URL length {value!r}: expected a positive "
+            "integer, e.g. '100'")
+    return int(value)
+
+
 def parse_only_scheme(value):
     """Parse '--only-scheme https' into a normalized scheme string.
 
@@ -271,14 +287,17 @@ def parse_cdx_filter(value):
 
 def _passes_prefilters(url, ext, depth, inc, exc, exc_hosts, exc_paths,
                        min_depth, max_depth, only_scheme=None,
-                       only_host=None):
+                       only_host=None, min_length=None):
     """True if a CDX row passes the pre-bucketing filters.
 
-    Host, path-prefix, depth-range, scheme and extension filters, shared by the
-    main bucketing loop and the --min-captures pre-pass so both agree on
-    which rows count (a row that would be filtered out of the buckets
-    must not count toward its URL's capture total either).
+    Host, path-prefix, depth-range, scheme, extension and URL-length
+    filters, shared by the main bucketing loop and the --min-captures
+    pre-pass so both agree on which rows count (a row that would be
+    filtered out of the buckets must not count toward its URL's capture
+    total either).
     """
+    if min_length is not None and len(url) < min_length:
+        return False
     if only_scheme is not None:
         if urllib.parse.urlparse(url).scheme.lower() != only_scheme:
             return False
@@ -455,7 +474,7 @@ def analyze(entries, include_exts=None, exclude_exts=None,
             interesting_exts=None, exclude_hosts=None,
             exclude_paths=None, min_depth=None, max_depth=None,
             min_captures=None, robots_disallow=None, robots_allow=None,
-            only_scheme=None, only_host=None):
+            only_scheme=None, only_host=None, min_length=None):
     """Split entries into js / params / param_names / interesting / all buckets
     (deduped, sorted), plus a first_seen/last_seen timeline per URL from the
     CDX `timestamp` field (timestamps are zero-padded YYYYMMDDHHMMSS, so
@@ -498,6 +517,13 @@ def analyze(entries, include_exts=None, exclude_exts=None,
     other filters, so every mode, rollup, and --json/--csv stays
     consistent; the `subdomains` rollup of a filtered run has a single
     key.
+    min_length: keep only entries whose full URL string is at least
+    this many characters long, so a run focuses on the long
+    parameterized URLs the `longest_urls` view surfaces. The length
+    is measured on the whole URL (scheme + host + path + query), so a
+    threshold of e.g. 100 keeps deep query-string URLs and drops
+    short bare paths. Applied before bucketing, like the other
+    filters, so every mode, rollup, and --json/--csv stays consistent.
     All default to None, meaning
     no filtering and the built-in interesting set.
 
@@ -684,7 +710,8 @@ def analyze(entries, include_exts=None, exclude_exts=None,
                                       exc_hosts, exc_paths,
                                       min_depth, max_depth,
                                       only_scheme=only_scheme,
-                                      only_host=only_host):
+                                      only_host=only_host,
+                                      min_length=min_length):
                 continue
             prepass_counts[pre_url] = prepass_counts.get(pre_url, 0) + 1
     for e in entries:
@@ -696,7 +723,8 @@ def analyze(entries, include_exts=None, exclude_exts=None,
         if not _passes_prefilters(url, ext, depth, inc, exc, exc_hosts,
                                   exc_paths, min_depth, max_depth,
                                   only_scheme=only_scheme,
-                                  only_host=only_host):
+                                  only_host=only_host,
+                                  min_length=min_length):
             continue
         if (min_captures is not None
                 and prepass_counts.get(url, 0) < min_captures):
@@ -1569,6 +1597,15 @@ def main(argv=None):
                          "stay consistent; only bites with "
                          "'--collapse digest', since the default "
                          "'urlkey' collapse yields one row per URL")
+    ap.add_argument("--min-length", dest="min_length",
+                    type=parse_min_length, default=None, metavar="N",
+                    help="keep only archived URLs at least N characters "
+                         "long, measured on the whole URL string "
+                         "(e.g. '--min-length 100' focuses on the long "
+                         "parameterized URLs the longest-URL view "
+                         "surfaces); applied before bucketing so all "
+                         "modes and --json/--csv stay consistent; a "
+                         "threshold below 1 fails fast with exit 2")
     ap.add_argument("--only-scheme", dest="only_scheme",
                     type=parse_only_scheme, default=None, metavar="SCHEME",
                     help="keep only archived URLs with this scheme, 'http' "
@@ -1641,7 +1678,8 @@ def main(argv=None):
                       min_captures=args.min_captures,
                       robots_disallow=disallows, robots_allow=allows,
                       only_scheme=args.only_scheme,
-                      only_host=args.only_host)
+                      only_host=args.only_host,
+                      min_length=args.min_length)
     print_report(buckets, js_only=args.js_only, params_only=args.params_only,
                  interesting_only=args.interesting_only, json_only=args.json,
                  subdomains_only=args.subdomains_only, csv_only=args.csv,

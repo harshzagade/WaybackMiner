@@ -65,6 +65,7 @@ python3 waybackminer.py example.com --exclude-host blog.example.com  # drop one 
 python3 waybackminer.py example.com --exclude-path /admin/  # drop captures under a path prefix
 python3 waybackminer.py example.com --min-depth 2 --max-depth 3  # keep only depth 2-3 URLs
 python3 waybackminer.py example.com --min-captures 3 --collapse digest  # keep only URLs captured 3+ times
+python3 waybackminer.py example.com --min-length 100  # keep only URLs 100+ chars long
 python3 waybackminer.py example.com --only-scheme http  # keep only http captures (the legacy surface)
 python3 waybackminer.py example.com --robots-drift  # archived URLs now blocked by robots.txt
 python3 waybackminer.py example.com --csv           # CSV: url,first_seen,last_seen,statuscode,depth
@@ -146,6 +147,14 @@ subdomains are dropped, hostless URLs are dropped, and a bad hostname
 fails fast with exit 2. It is applied before bucketing so every mode,
 rollup, and `--json`/`--csv` stays consistent (the `subdomains`
 rollup of a filtered run has a single key).
+
+`--min-length N` keeps only archived URLs at least N characters long,
+measured on the whole URL string (scheme + host + path + query), so a
+run focuses on the long parameterized URLs the longest-URL view
+surfaces (e.g. `--min-length 100` keeps deep query-string URLs and
+drops short bare paths). It is applied before bucketing so every mode,
+rollup, and `--json`/`--csv` stays consistent, and a threshold below 1
+fails fast with exit 2.
 
 It also rolls them up by first-capture year (a `[=] First-seen years`
 section counting deduped URLs per year of first capture, so you can see

@@ -4,6 +4,14 @@ All notable changes to WaybackMiner are documented here.
 
 ## [Unreleased]
 ### Added
+- `--min-length N` filter: keep only archived URLs at least N
+  characters long, measured on the whole URL string (scheme + host +
+  path + query), for focusing on the long parameterized URLs the
+  longest-URL view surfaces. It is applied before bucketing so every
+  mode, rollup, and `--json`/`--csv` stays consistent, and a
+  threshold below 1 fails fast with exit 2. The check lives in the
+  shared `_passes_prefilters()` helper, so filtered-out rows never
+  count toward a URL's `--min-captures` total either.
 - `--only-host HOST` filter: keep only archived URLs under one host
   (exact hostname match, case-insensitive, ports ignored) — the
   inverse of `--exclude-host`, for focusing on a single subdomain's

@@ -3298,3 +3298,104 @@ class TestOnlyHost(unittest.TestCase):
             with self.assertRaises(SystemExit) as cm:
                 wm.main(["example.com", "--only-host", "not a host"])
         self.assertEqual(cm.exception.code, 2)
+
+
+class TestMinLength(unittest.TestCase):
+    def _entries(self):
+        return [
+            {"original": "http://example.com/", "statuscode": "200",
+             "timestamp": "20240101000000"},  # 19 chars
+            {"original": "http://example.com/a", "statuscode": "200",
+             "timestamp": "20240102000000"},  # 20 chars
+            {"original": "http://example.com/search?q=test",
+             "statuscode": "200",
+             "timestamp": "20240103000000"},  # 32 chars
+            {"original": "http://example.com/deep/nested/path?x=1&y=2",
+             "statuscode": "200",
+             "timestamp": "20240104000000"},  # 43 chars
+        ]
+
+    def test_keeps_only_urls_at_least_n_chars(self):
+        buckets = wm.analyze(self._entries(), min_length=30)
+        self.assertEqual(buckets["all"], [
+            "http://example.com/deep/nested/path?x=1&y=2",
+            "http://example.com/search?q=test"])
+
+    def test_boundary_length_is_kept(self):
+        # a URL exactly N chars long is kept, one char shorter is dropped
+        buckets = wm.analyze(self._entries(), min_length=32)
+        self.assertEqual(buckets["all"], [
+            "http://example.com/deep/nested/path?x=1&y=2",
+            "http://example.com/search?q=test"])
+        buckets = wm.analyze(self._entries(), min_length=33)
+        self.assertEqual(buckets["all"], [
+            "http://example.com/deep/nested/path?x=1&y=2"])
+
+    def test_length_is_measured_on_the_whole_url(self):
+        # the query string counts toward the length: the same path
+        # without its query is shorter than the threshold
+        entries = [
+            {"original": "http://example.com/search", "statuscode": "200",
+             "timestamp": "20240101000000"},  # 26 chars
+            {"original": "http://example.com/search?q=test",
+             "statuscode": "200",
+             "timestamp": "20240102000000"},  # 32 chars
+        ]
+        buckets = wm.analyze(entries, min_length=30)
+        self.assertEqual(buckets["all"],
+                         ["http://example.com/search?q=test"])
+
+    def test_rollups_and_longest_follow_the_filter(self):
+        buckets = wm.analyze(self._entries(), min_length=30)
+        self.assertEqual(buckets["depths"], {1: 1, 3: 1})
+        self.assertEqual(buckets["schemes"], {"http": 2})
+        self.assertEqual(buckets["longest_urls"],
+                         [{"url": "http://example.com/deep/nested/path?x=1&y=2",
+                           "length": 43},
+                          {"url": "http://example.com/search?q=test",
+                           "length": 32}])
+
+    def test_composes_with_min_captures(self):
+        # the long URL has 2 rows, the short URL has 2 rows too — with
+        # both filters only the long one survives the capture threshold
+        entries = [
+            {"original": "http://example.com/search?q=test",
+             "statuscode": "200", "timestamp": "20240101000000"},
+            {"original": "http://example.com/search?q=test",
+             "statuscode": "200", "timestamp": "20240102000000"},
+            {"original": "http://example.com/a", "statuscode": "200",
+             "timestamp": "20240103000000"},
+            {"original": "http://example.com/a", "statuscode": "200",
+             "timestamp": "20240104000000"},
+        ]
+        buckets = wm.analyze(entries, min_captures=2, min_length=30)
+        self.assertEqual(buckets["all"],
+                         ["http://example.com/search?q=test"])
+
+    def test_parse_rejects_zero_negative_and_non_numeric(self):
+        for bad in ("0", "-1", "abc", "1.5", ""):
+            with self.assertRaises(argparse.ArgumentTypeError):
+                wm.parse_min_length(bad)
+
+    def test_parse_accepts_positive_int(self):
+        self.assertEqual(wm.parse_min_length("100"), 100)
+
+    @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
+    def test_cli_flag_flows_through(self, _):
+        # SAMPLE_CDX: only search?q=test (32) and backup.sql (29)
+        # reach 29 chars; app.js (25) and the bare host (19) are dropped
+        buf = io.StringIO()
+        with mock.patch("sys.stdout", buf):
+            rc = wm.main(["example.com", "--min-length", "29", "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(buf.getvalue())["all"], [
+            "http://example.com/backup.sql",
+            "http://example.com/search?q=test"])
+
+    @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
+    def test_cli_rejects_zero(self, _):
+        err = io.StringIO()
+        with mock.patch("sys.stderr", err):
+            with self.assertRaises(SystemExit) as cm:
+                wm.main(["example.com", "--min-length", "0"])
+        self.assertEqual(cm.exception.code, 2)
