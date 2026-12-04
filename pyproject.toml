@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "waybackminer"
 version = "1.0.0"
@@ -5,3 +9,13 @@ description = "Mine the Wayback Machine for a domain's forgotten attack surface"
 readme = "README.md"
 requires-python = ">=3.8"
 license = { text = "MIT" }
+dependencies = []
+
+[project.scripts]
+waybackminer = "waybackminer:main"
+
+[tool.setuptools]
+py-modules = ["waybackminer"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
