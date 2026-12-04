@@ -1999,6 +1999,73 @@ class TestBucketDumps(unittest.TestCase):
             self.assertEqual(rc, 2)
             self.assertIn("could not write", err.getvalue())
 
+    def test_dump_most_captured_writes_url_and_count_rows_most_first(self):
+        import os, tempfile
+        entries = [
+            {"original": "http://example.com/a", "statuscode": "200",
+             "timestamp": "20240101000000"},
+            {"original": "http://example.com/a", "statuscode": "200",
+             "timestamp": "20240102000000"},
+            {"original": "http://example.com/a", "statuscode": "200",
+             "timestamp": "20240103000000"},  # /a has 3 captures
+            {"original": "http://example.com/c", "statuscode": "200",
+             "timestamp": "20240101000000"},
+            {"original": "http://example.com/c", "statuscode": "200",
+             "timestamp": "20240102000000"},  # /c has 2 captures
+            {"original": "http://example.com/b", "statuscode": "200",
+             "timestamp": "20240101000000"},
+            {"original": "http://example.com/b", "statuscode": "200",
+             "timestamp": "20240102000000"},  # /b has 2 captures
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "most.txt")
+            with mock.patch("waybackminer.fetch_cdx",
+                            return_value=entries):
+                self.assertEqual(self._run(["--dump-most-captured",
+                                            path], tmp), 0)
+            with open(path, encoding="utf-8") as fh:
+                # most captures first; ties by URL asc (/b before /c)
+                self.assertEqual(
+                    fh.read(),
+                    "http://example.com/a 3\n"
+                    "http://example.com/b 2\n"
+                    "http://example.com/c 2\n")
+
+    def test_render_most_captured_rows_empty(self):
+        # the bucket is empty only when the archive is empty, and main()
+        # returns before the dump loop on an empty archive — so the empty
+        # case is covered at the helper level, like the other render tests
+        self.assertEqual(wm.render_most_captured_rows([]), [])
+
+    def test_dump_most_captured_works_alongside_json_mode(self):
+        import os, tempfile
+        entries = [
+            {"original": "http://example.com/a", "statuscode": "200",
+             "timestamp": "20240101000000"},
+            {"original": "http://example.com/a", "statuscode": "200",
+             "timestamp": "20240102000000"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "most.txt")
+            with mock.patch("waybackminer.fetch_cdx",
+                            return_value=entries):
+                self.assertEqual(self._run(["--json", "--dump-most-captured",
+                                            path], tmp), 0)
+            with open(path, encoding="utf-8") as fh:
+                first = fh.readline()
+            self.assertEqual(first, "http://example.com/a 2\n")
+
+    @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
+    def test_dump_most_captured_unwritable_path_returns_2(self, _):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = os.path.join(tmp, "missing-dir", "most.txt")
+            err = io.StringIO()
+            with mock.patch("sys.stderr", err):
+                rc = self._run(["--dump-most-captured", bad], tmp)
+            self.assertEqual(rc, 2)
+            self.assertIn("could not write", err.getvalue())
+
     @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
     def test_dump_unwritable_path_returns_2(self, _):
         import os, tempfile

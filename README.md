@@ -61,6 +61,7 @@ python3 waybackminer.py example.com --dump-shared shared.txt  # shared paths: 'p
 python3 waybackminer.py example.com --dump-longest longest.txt  # longest URLs: 'url length' rows, longest first
 python3 waybackminer.py example.com --dump-canonical canonical.txt  # canonical paths: 'base variants url1,url2' rows
 python3 waybackminer.py example.com --dump-gaps gaps.txt  # capture gaps: 'url first_seen last_seen gap_days' rows, longest first
+python3 waybackminer.py example.com --dump-most-captured most.txt  # most-captured URLs: 'url captures' rows, most captures first
 python3 waybackminer.py example.com --exclude-host blog.example.com  # drop one subdomain's captures
 python3 waybackminer.py example.com --exclude-path /admin/  # drop captures under a path prefix
 python3 waybackminer.py example.com --min-depth 2 --max-depth 3  # keep only depth 2-3 URLs
@@ -264,7 +265,10 @@ at least one URL has more than one row: with the default `--collapse
 urlkey` each URL yields a single CDX row, so re-capture counts surface
 when running `--collapse digest`, where a URL re-captured with changed
 content returns one row per distinct response body. Counts are computed
-after the include/exclude/depth filters, like the other rollups.
+after the include/exclude/depth filters, like the other rollups. The
+`--dump-most-captured FILE` flag writes the same records as `url captures`
+rows, one per line, most captures first, for most-frequently
+re-captured-page triage.
 
 A `[!] Status changes` section (top 10, status count desc) flags the URLs
 whose captures span two or more status codes — pages that flip-flopped

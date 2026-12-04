@@ -4,6 +4,9 @@ All notable changes to WaybackMiner are documented here.
 
 ## [Unreleased]
 ### Added
+- `--dump-most-captured FILE`: dump the most-captured records (url +
+  captures) to a file, mirroring `--dump-gaps`, for most-frequently
+  re-captured-page triage.
 - `--min-length N` filter: keep only archived URLs at least N
   characters long, measured on the whole URL string (scheme + host +
   path + query), for focusing on the long parameterized URLs the

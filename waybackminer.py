@@ -1231,6 +1231,15 @@ def render_gap_rows(records):
             f"{r['gap_days']}" for r in records]
 
 
+def render_most_captured_rows(records):
+    """Format most-captured records as 'url captures' rows, in the given
+    order — the row shape the --dump-most-captured file writes, so a
+    pipeline gets the URL and its capture count (a bare URL list would
+    lose the ranking that makes the bucket useful for triage).
+    """
+    return [f"{r['url']} {r['captures']}" for r in records]
+
+
 def print_report(buckets, js_only=False, params_only=False, interesting_only=False,
                json_only=False, subdomains_only=False, csv_only=False,
                snapshot_links=False, timeline_only=False):
@@ -1548,6 +1557,15 @@ def main(argv=None):
                          "triage; the bucket holds at most 10 rows and is "
                          "empty when no URL spans more than a day between "
                          "captures, in which case an empty file is written")
+    ap.add_argument("--dump-most-captured", dest="dump_most_captured",
+                    metavar="FILE",
+                    help="write the most-captured bucket to FILE, one "
+                         "'url captures' row per line (the URL and its "
+                         "capture count, most captures first), mirroring "
+                         "--dump-stale / --dump-newest / --dump-drift / "
+                         "--dump-shared / --dump-longest / --dump-canonical / "
+                         "--dump-gaps, for most-frequently re-captured-page "
+                         "triage; the bucket holds at most 10 rows")
     ap.add_argument("--ext", type=parse_extensions, default=None,
                     metavar="EXTS",
                     help="comma-separated file extensions to keep, e.g. "
@@ -1701,7 +1719,10 @@ def main(argv=None):
                          render_canonical_rows(
                              buckets["canonical_paths"])),
                         (args.dump_gaps,
-                         render_gap_rows(buckets["capture_gaps"]))):
+                         render_gap_rows(buckets["capture_gaps"])),
+                        (args.dump_most_captured,
+                         render_most_captured_rows(
+                             buckets["most_captured"]))):
         if path is None:
             continue
         try:
