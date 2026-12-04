@@ -53,6 +53,7 @@ python3 waybackminer.py example.com --mimetype image/,application/javascript  # 
 python3 waybackminer.py example.com --collapse digest    # one row per unique response body
 python3 waybackminer.py example.com --cdx-filter original:.*\.pdf  # raw CDX filter, e.g. only PDF captures
 python3 waybackminer.py example.com --since 2020 --until 2024  # mine the 2020-2024 era only
+python3 waybackminer.py example.com --stale-since 2020  # every URL not re-captured since 2020 (abandoned pages)
 python3 waybackminer.py example.com --dump-js js.txt --dump-params params.txt  # per-bucket files for pipelines
 python3 waybackminer.py example.com --dump-stale stale.txt  # stale captures: 'url last_seen' rows, oldest first
 python3 waybackminer.py example.com --dump-newest newest.txt  # newest captures: 'url last_seen' rows, newest first
@@ -253,7 +254,11 @@ so you can tell whether a forgotten file is still being re-crawled. The
 text summary shows the overall capture window too, plus a `[~] Stale
 captures` section listing the URLs whose last capture is the oldest (the
 pages most likely abandoned); the same top-10 is in the `--json` report
-under the `stale` key. A `[+] Newest captures` section mirrors it with
+under the `stale` key. With `--stale-since DATE` the summary instead lists
+every URL whose last capture is before that date (a `[~] Stale since ...`
+section, oldest first, no top-10 cap) for threshold-based abandoned-pages
+triage; the same records are in the `--json` report under the
+`stale_since` key. A `[+] Newest captures` section mirrors it with
 the URLs whose last capture is the newest (the pages still being
 re-crawled); the same top-10 is under the `newest` key.
 

@@ -4,6 +4,10 @@ All notable changes to WaybackMiner are documented here.
 
 ## [Unreleased]
 ### Added
+- `--stale-since DATE`: list every URL whose last capture is before the
+  given date (oldest first, no top-10 cap) as a threshold-based
+  abandoned-pages view, mirroring the top-10 stale-captures section; the
+  `--json` report carries the same records under the `stale_since` key.
 - `--dump-most-captured FILE`: dump the most-captured records (url +
   captures) to a file, mirroring `--dump-gaps`, for most-frequently
   re-captured-page triage.

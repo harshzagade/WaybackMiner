@@ -474,7 +474,8 @@ def analyze(entries, include_exts=None, exclude_exts=None,
             interesting_exts=None, exclude_hosts=None,
             exclude_paths=None, min_depth=None, max_depth=None,
             min_captures=None, robots_disallow=None, robots_allow=None,
-            only_scheme=None, only_host=None, min_length=None):
+            only_scheme=None, only_host=None, min_length=None,
+            stale_since=None):
     """Split entries into js / params / param_names / interesting / all buckets
     (deduped, sorted), plus a first_seen/last_seen timeline per URL from the
     CDX `timestamp` field (timestamps are zero-padded YYYYMMDDHHMMSS, so
@@ -524,6 +525,12 @@ def analyze(entries, include_exts=None, exclude_exts=None,
     threshold of e.g. 100 keeps deep query-string URLs and drops
     short bare paths. Applied before bucketing, like the other
     filters, so every mode, rollup, and --json/--csv stays consistent.
+    stale_since: a parse_date_bound value (e.g. '2020', '20200115');
+    the `stale_since` bucket lists every URL whose last_seen is
+    strictly before this date (oldest first, no top-10 cap) — a
+    threshold-based abandoned-pages view, unlike the top-10 stale
+    bucket. URLs with no known last capture are skipped. None (the
+    default) leaves the bucket empty.
     All default to None, meaning
     no filtering and the built-in interesting set.
 
@@ -859,6 +866,14 @@ def analyze(entries, include_exts=None, exclude_exts=None,
     # i.e. the pages most likely abandoned — carried as url/last_seen records
     buckets["stale"] = [{"url": u, "last_seen": ts}
                         for u, ts in oldest_captures(buckets["timeline"])]
+    # stale-since: every URL whose last capture is before the given date
+    # (oldest first, no top-10 cap) — a threshold-based abandoned-pages
+    # view, unlike the top-10 stale bucket; empty unless --stale-since
+    # is given, and dateless URLs are skipped like in oldest_captures
+    buckets["stale_since"] = (
+        [{"url": u, "last_seen": ts}
+         for u, ts in stale_before(buckets["timeline"], stale_since)]
+        if stale_since is not None else [])
     # newest captures: the mirror of stale — the URLs whose last capture
     # is the newest (top 10), i.e. the pages still being re-crawled
     buckets["newest"] = [{"url": u, "last_seen": ts}
@@ -951,7 +966,7 @@ def analyze(entries, include_exts=None, exclude_exts=None,
                      "largest_captures", "longest_urls", "most_captured", "stale",
                      "newest", "capture_gaps", "status_changes",
                      "digest_clusters", "robots_drift", "shared_paths",
-                     "canonical_paths"):
+                     "canonical_paths", "stale_since"):
             buckets[k].sort()
     return buckets
 
@@ -989,6 +1004,22 @@ def newest_captures(timeline, n=10):
              if v.get("last_seen")]
     dated.sort(key=lambda pair: pair[1], reverse=True)
     return dated[:n]
+
+
+def stale_before(timeline, since):
+    """Return the (url, last_seen) pairs whose last_seen is strictly before
+    the given date, oldest first, with no cap. `since` is a parse_date_bound
+    value (4-14 digits, e.g. '2020', '20200115'); it is compared against
+    _padded_bound(since, "0") so '2020' means before 2020-01-01 00:00:00.
+    URLs whose last capture timestamp is unknown are skipped — staleness is
+    a date claim, not a data-absence one. Abandoned pages (last_seen before
+    a threshold) are the most likely forgotten.
+    """
+    threshold = _padded_bound(since, "0")
+    dated = [(u, v["last_seen"]) for u, v in timeline.items()
+             if v.get("last_seen") and v["last_seen"] < threshold]
+    dated.sort(key=lambda pair: pair[1])
+    return dated
 
 
 def _parse_cdx_timestamp(ts):
@@ -1242,7 +1273,7 @@ def render_most_captured_rows(records):
 
 def print_report(buckets, js_only=False, params_only=False, interesting_only=False,
                json_only=False, subdomains_only=False, csv_only=False,
-               snapshot_links=False, timeline_only=False):
+               snapshot_links=False, timeline_only=False, stale_since=None):
     if json_only:
         print(render_json(buckets))
         return
@@ -1286,6 +1317,11 @@ def print_report(buckets, js_only=False, params_only=False, interesting_only=Fal
         print(f"\n[~] Stale captures (oldest last_seen, "
               f"first {len(buckets['stale'])}):")
         for row in buckets["stale"]:
+            print(f"  {row['last_seen']}  {row['url']}")
+    if buckets["stale_since"]:
+        print(f"\n[~] Stale since {stale_since} (last_seen before "
+              f"{stale_since}, {len(buckets['stale_since'])} URLs):")
+        for row in buckets["stale_since"]:
             print(f"  {row['last_seen']}  {row['url']}")
     if buckets["newest"]:
         print(f"\n[+] Newest captures (newest last_seen, "
@@ -1452,6 +1488,15 @@ def main(argv=None):
                     metavar="DATE",
                     help="only include captures up to this date (same format "
                          "as --since; CDX 'to' param)")
+    ap.add_argument("--stale-since", dest="stale_since",
+                    type=parse_date_bound, default=None,
+                    metavar="DATE",
+                    help="list every URL whose last capture is before this "
+                         "date (e.g. '2020', '202001', '20200115', or a full "
+                         "'YYYYMMDDHHMMSS' timestamp) — a threshold-based "
+                         "abandoned-pages view, unlike the top-10 "
+                         "stale-captures section; URLs with no known last "
+                         "capture are skipped")
     ap.add_argument("--cdx-filter", dest="cdx_filter",
                     action="append", type=parse_cdx_filter,
                     default=None, metavar="REGEX",
@@ -1697,12 +1742,14 @@ def main(argv=None):
                       robots_disallow=disallows, robots_allow=allows,
                       only_scheme=args.only_scheme,
                       only_host=args.only_host,
-                      min_length=args.min_length)
+                      min_length=args.min_length,
+                      stale_since=args.stale_since)
     print_report(buckets, js_only=args.js_only, params_only=args.params_only,
                  interesting_only=args.interesting_only, json_only=args.json,
                  subdomains_only=args.subdomains_only, csv_only=args.csv,
                  snapshot_links=args.snapshot_links,
-                 timeline_only=args.timeline_only)
+                 timeline_only=args.timeline_only,
+                 stale_since=args.stale_since)
     for path, items in ((args.dump_js, buckets["js"]),
                         (args.dump_params, buckets["params"]),
                         (args.dump_stale,

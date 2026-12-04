@@ -146,7 +146,7 @@ class TestCli(unittest.TestCase):
                                      "longest_urls",
                                      "most_captured", "size_bands",
                                      "first_segments", "param_freq",
-                                     "stale", "newest", "capture_gaps",
+                                     "stale", "stale_since", "newest", "capture_gaps",
                                      "status_changes",
                                      "digest_clusters",
                                      "robots_drift", "url_status",
@@ -1248,6 +1248,82 @@ class TestOldestCaptures(unittest.TestCase):
         parsed = json.loads(wm.render_json(buckets))
         self.assertEqual(parsed["stale"][0]["url"], "http://example.com/old")
         self.assertEqual(parsed["stale"][0]["last_seen"], "20190601000000")
+
+
+class TestStaleSince(unittest.TestCase):
+    def _entries(self):
+        return [
+            {"original": "http://example.com/new", "statuscode": "200",
+             "timestamp": "20240105000000"},
+            {"original": "http://example.com/old", "statuscode": "200",
+             "timestamp": "20190601000000"},
+            {"original": "http://example.com/mid", "statuscode": "200",
+             "timestamp": "20230101000000"},
+            {"original": "http://example.com/new", "statuscode": "200",
+             "timestamp": "20240106000000"},  # dup: advances last_seen
+            {"original": "http://example.com/nodate", "statuscode": "200"},
+        ]
+
+    def test_stale_before_orders_oldest_first_and_skips_dateless(self):
+        timeline = {
+            "http://example.com/old": {"last_seen": "20190601000000"},
+            "http://example.com/mid": {"last_seen": "20230101000000"},
+            "http://example.com/new": {"last_seen": "20240106000000"},
+            "http://example.com/nodate": {"last_seen": None},
+        }
+        # /mid's last_seen is exactly the cutoff — strict before excludes it
+        self.assertEqual(wm.stale_before(timeline, "20230101"),
+                         [("http://example.com/old", "20190601000000")])
+
+    def test_analyze_stale_since_bucket(self):
+        buckets = wm.analyze(self._entries(), stale_since="20230101")
+        self.assertEqual(buckets["stale_since"],
+                         [{"url": "http://example.com/old",
+                           "last_seen": "20190601000000"}])
+        # empty unless the flag is given
+        self.assertEqual(wm.analyze(self._entries())["stale_since"], [])
+
+    def test_stale_since_short_date_means_start_of_year(self):
+        buckets = wm.analyze(self._entries(), stale_since="2020")
+        self.assertEqual(buckets["stale_since"],
+                         [{"url": "http://example.com/old",
+                           "last_seen": "20190601000000"}])
+
+    def test_summary_shows_stale_since_section(self):
+        buckets = wm.analyze(self._entries(), stale_since="20230101")
+        buf = io.StringIO()
+        with mock.patch("sys.stdout", buf):
+            wm.print_report(buckets, stale_since="20230101")
+        out = buf.getvalue()
+        self.assertIn("[~] Stale since 20230101 (last_seen before 20230101, "
+                      "1 URLs):", out)
+        self.assertIn("20190601000000  http://example.com/old", out)
+        # no flag, no section
+        buf = io.StringIO()
+        with mock.patch("sys.stdout", buf):
+            wm.print_report(wm.analyze(self._entries()))
+        self.assertNotIn("Stale since", buf.getvalue())
+
+    def test_json_includes_stale_since(self):
+        buckets = wm.analyze(self._entries(), stale_since="20230101")
+        parsed = json.loads(wm.render_json(buckets))
+        self.assertEqual(parsed["stale_since"][0],
+                         {"url": "http://example.com/old",
+                          "last_seen": "20190601000000"})
+
+    def test_cli_stale_since_flag_flows_through(self):
+        with mock.patch("waybackminer.fetch_cdx",
+                        return_value=self._entries()):
+            buf = io.StringIO()
+            with mock.patch("sys.stdout", buf):
+                rc = wm.main(["example.com", "--stale-since", "20230101"])
+            self.assertEqual(rc, 0)
+            self.assertIn("Stale since 20230101", buf.getvalue())
+
+    def test_cli_stale_since_bad_date_exits_2(self):
+        with self.assertRaises(SystemExit) as cm:
+            wm.main(["example.com", "--stale-since", "20201301"])
+        self.assertEqual(cm.exception.code, 2)
 
 
 class TestNewestCaptures(unittest.TestCase):
