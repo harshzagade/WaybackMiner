@@ -145,6 +145,7 @@ class TestCli(unittest.TestCase):
                                      "schemes", "largest_captures",
                                      "longest_urls",
                                      "most_captured", "size_bands",
+                                     "size_percentiles",
                                      "first_segments", "param_freq",
                                      "stale", "stale_since", "newest", "capture_gaps",
                                      "status_changes",
@@ -1578,6 +1579,51 @@ class TestStatusChanges(unittest.TestCase):
                          {"url": "http://example.com/moved",
                           "statuses": ["200", "301", "500"]})
 
+    def test_render_status_changes_rows(self):
+        buckets = wm.analyze(self._entries())
+        rows = wm.render_status_changes_rows(buckets["status_changes"])
+        self.assertEqual(rows, ["http://example.com/moved 200,301,500",
+                                "http://example.com/gone 200,404",
+                                "http://example.com/nocode 200,?"])
+
+
+class TestRenderStatusChangesRows(unittest.TestCase):
+    def test_two_status_row(self):
+        # 200 -> 404: the simplest flip-flop
+        records = [{"url": "http://example.com/gone",
+                    "statuses": ["200", "404"]}]
+        self.assertEqual(wm.render_status_changes_rows(records),
+                         ["http://example.com/gone 200,404"])
+
+    def test_three_status_row(self):
+        records = [{"url": "http://example.com/moved",
+                    "statuses": ["200", "301", "500"]}]
+        self.assertEqual(wm.render_status_changes_rows(records),
+                         ["http://example.com/moved 200,301,500"])
+
+    def test_question_mark_status_last(self):
+        # "?" sorts last, matching the bucket's own ordering
+        records = [{"url": "http://example.com/nocode",
+                    "statuses": ["200", "?"]}]
+        self.assertEqual(wm.render_status_changes_rows(records),
+                         ["http://example.com/nocode 200,?"])
+
+    def test_multiple_rows_keep_bucket_order(self):
+        # most status codes first (moved before gone) — render preserves
+        # the bucket's order, it does not re-sort
+        records = [
+            {"url": "http://example.com/moved",
+             "statuses": ["200", "301", "500"]},
+            {"url": "http://example.com/gone",
+             "statuses": ["200", "404"]},
+        ]
+        self.assertEqual(wm.render_status_changes_rows(records),
+                         ["http://example.com/moved 200,301,500",
+                          "http://example.com/gone 200,404"])
+
+    def test_empty_records_returns_empty_list(self):
+        self.assertEqual(wm.render_status_changes_rows([]), [])
+
 
 class TestBucketDumps(unittest.TestCase):
     def _run(self, args, tmp):
@@ -2139,6 +2185,75 @@ class TestBucketDumps(unittest.TestCase):
             err = io.StringIO()
             with mock.patch("sys.stderr", err):
                 rc = self._run(["--dump-most-captured", bad], tmp)
+            self.assertEqual(rc, 2)
+            self.assertIn("could not write", err.getvalue())
+
+    def test_dump_status_changes_writes_url_and_status_rows(self):
+        import os, tempfile
+        entries = [
+            {"original": "http://example.com/gone", "statuscode": "200",
+             "timestamp": "20200101000000"},
+            {"original": "http://example.com/gone", "statuscode": "404",
+             "timestamp": "20240101000000"},  # 200 -> 404: removed
+            {"original": "http://example.com/moved", "statuscode": "200",
+             "timestamp": "20200101000000"},
+            {"original": "http://example.com/moved", "statuscode": "301",
+             "timestamp": "20220101000000"},
+            {"original": "http://example.com/moved", "statuscode": "500",
+             "timestamp": "20240101000000"},  # 3 statuses: sorts first
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "sc.txt")
+            with mock.patch("waybackminer.fetch_cdx",
+                            return_value=entries):
+                self.assertEqual(self._run(["--dump-status-changes",
+                                            path], tmp), 0)
+            with open(path, encoding="utf-8") as fh:
+                # most status codes first; statuses comma-joined, no spaces
+                self.assertEqual(
+                    fh.read(),
+                    "http://example.com/moved 200,301,500\n"
+                    "http://example.com/gone 200,404\n")
+
+    @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
+    def test_dump_status_changes_empty_bucket_writes_empty_file(self, _):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "sc.txt")
+            # the SAMPLE_CDX fixture has no URL with two different status
+            # codes, so the bucket is empty and the dump is an empty file
+            self.assertEqual(self._run(["--dump-status-changes", path],
+                                       tmp), 0)
+            with open(path, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "")
+
+    def test_dump_status_changes_works_alongside_json_mode(self):
+        import os, tempfile
+        entries = [
+            {"original": "http://example.com/a", "statuscode": "200",
+             "timestamp": "20240101000000"},
+            {"original": "http://example.com/a", "statuscode": "404",
+             "timestamp": "20240102000000"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "sc.txt")
+            with mock.patch("waybackminer.fetch_cdx",
+                            return_value=entries):
+                self.assertEqual(self._run(["--json",
+                                            "--dump-status-changes",
+                                            path], tmp), 0)
+            with open(path, encoding="utf-8") as fh:
+                first = fh.readline()
+            self.assertEqual(first, "http://example.com/a 200,404\n")
+
+    @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
+    def test_dump_status_changes_unwritable_path_returns_2(self, _):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = os.path.join(tmp, "missing-dir", "sc.txt")
+            err = io.StringIO()
+            with mock.patch("sys.stderr", err):
+                rc = self._run(["--dump-status-changes", bad], tmp)
             self.assertEqual(rc, 2)
             self.assertIn("could not write", err.getvalue())
 
@@ -3040,6 +3155,77 @@ class TestResponseSizeBands(unittest.TestCase):
         buckets = wm.analyze(self._entries())
         parsed = json.loads(wm.render_json(buckets))
         self.assertEqual(parsed["size_bands"]["10-100KB"], 1)
+
+
+class TestResponseSizePercentiles(unittest.TestCase):
+    def _entries(self, lengths):
+        entries = []
+        for i, length in enumerate(lengths):
+            entries.append({
+                "original": f"http://example.com/{i}",
+                "statuscode": "200",
+                "length": str(length) if length is not None else "-",
+            })
+        return entries
+
+    def test_median_and_p90_even_count(self):
+        # 10 lengths 100..1000: median rank ceil(0.5*10)=5 -> 500,
+        # p90 rank ceil(0.9*10)=9 -> 900 (nearest-rank, lower middle)
+        buckets = wm.analyze(self._entries(
+            [i * 100 for i in range(1, 11)]))
+        self.assertEqual(buckets["size_percentiles"],
+                         {"median": 500, "p90": 900, "count": 10})
+
+    def test_odd_count(self):
+        # 3 lengths: median rank ceil(1.5)=2 -> 200, p90 ceil(2.7)=3 -> 300
+        buckets = wm.analyze(self._entries([100, 200, 300]))
+        self.assertEqual(buckets["size_percentiles"],
+                         {"median": 200, "p90": 300, "count": 3})
+
+    def test_single_length(self):
+        buckets = wm.analyze(self._entries([1234]))
+        self.assertEqual(buckets["size_percentiles"],
+                         {"median": 1234, "p90": 1234, "count": 1})
+
+    def test_no_usable_lengths_is_empty(self):
+        buckets = wm.analyze(self._entries([None, None]))
+        self.assertEqual(buckets["size_percentiles"], {})
+
+    def test_duplicate_capture_keeps_first_length(self):
+        entries = [
+            {"original": "http://example.com/a", "statuscode": "200",
+             "length": "100"},
+            {"original": "http://example.com/a", "statuscode": "200",
+             "length": "9999"},  # dup row must not move the percentiles
+        ]
+        buckets = wm.analyze(entries)
+        self.assertEqual(buckets["size_percentiles"],
+                         {"median": 100, "p90": 100, "count": 1})
+
+    def test_json_includes_size_percentiles(self):
+        # 2 lengths: median rank ceil(1)=1 -> 100, p90 ceil(1.8)=2 -> 200
+        buckets = wm.analyze(self._entries([100, 200]))
+        parsed = json.loads(wm.render_json(buckets))
+        self.assertEqual(parsed["size_percentiles"],
+                         {"median": 100, "p90": 200, "count": 2})
+
+    def test_summary_shows_percentiles_line(self):
+        buckets = wm.analyze(self._entries(
+            [i * 100 for i in range(1, 11)]))
+        buf = io.StringIO()
+        with mock.patch("sys.stdout", buf):
+            wm.print_report(buckets)
+        self.assertIn("median 500 bytes, p90 900 bytes "
+                      "(n=10 with a recorded length)", buf.getvalue())
+
+    def test_summary_hides_percentiles_line_without_lengths(self):
+        buckets = wm.analyze(self._entries([None, None]))
+        buf = io.StringIO()
+        with mock.patch("sys.stdout", buf):
+            wm.print_report(buckets)
+        out = buf.getvalue()
+        self.assertIn("[=] Response sizes", out)
+        self.assertNotIn("median", out)
 
 class TestFirstSegmentRollup(unittest.TestCase):
     def _entries(self):

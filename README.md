@@ -21,7 +21,7 @@ touches the target itself.
 - **Duplicate content clusters** — URLs that served the identical response body (same CDX digest), i.e. the same page at many paths
 - **Canonical-path clusters** — archived URLs that differ only by query string, grouped under one base path + variant count, so a parameterized endpoint archived under many query strings surfaces as one row; the `--dump-canonical FILE` flag writes the same records as `base variants url1,url2` rows, one per line, for parameterized-URL cluster triage
 - **Extension rollup** — archived-URL counts per file extension, so the makeup of the archived surface is visible at a glance
-- **Response-size rollup** — archived-URL counts per CDX length band (<10KB, 10-100KB, 100KB-1MB, >1MB), so the payload-size makeup of the archived surface is visible at a glance
+- **Response-size rollup** — archived-URL counts per CDX length band (<10KB, 10-100KB, 100KB-1MB, >1MB), so the payload-size makeup of the archived surface is visible at a glance; the same section also shows the median and p90 response size in bytes (nearest-rank over the deduped URLs with a recorded length), so one huge dump does not hide the typical size — the `--json` report carries them under the `size_percentiles` key
 - **First-path-segment rollup** — archived-URL counts per top-level path segment, so the biggest site sections stand out at a glance
 - **Parameter-name frequency rollup** — archived-URL counts per query-parameter name, so the most-used parameters surface at a glance
 - **robots.txt drift** (opt-in `--robots-drift`) — archived URLs that the domain's current robots.txt now blocks
@@ -63,6 +63,7 @@ python3 waybackminer.py example.com --dump-longest longest.txt  # longest URLs: 
 python3 waybackminer.py example.com --dump-canonical canonical.txt  # canonical paths: 'base variants url1,url2' rows
 python3 waybackminer.py example.com --dump-gaps gaps.txt  # capture gaps: 'url first_seen last_seen gap_days' rows, longest first
 python3 waybackminer.py example.com --dump-most-captured most.txt  # most-captured URLs: 'url captures' rows, most captures first
+python3 waybackminer.py example.com --dump-status-changes sc.txt  # status changes: 'url status1,status2' rows
 python3 waybackminer.py example.com --exclude-host blog.example.com  # drop one subdomain's captures
 python3 waybackminer.py example.com --exclude-path /admin/  # drop captures under a path prefix
 python3 waybackminer.py example.com --min-depth 2 --max-depth 3  # keep only depth 2-3 URLs
@@ -282,7 +283,9 @@ over time, e.g. 200 then 404 (removed) or 200 then 301 (moved); the
 as url/statuses records (statuses numeric asc, "?" last for a missing
 statuscode). Like the most-captured view it only surfaces with
 `--collapse digest`, since the default `--collapse urlkey` yields one
-row per URL, and only rows that pass the filters count.
+row per URL, and only rows that pass the filters count. The
+`--dump-status-changes FILE` flag writes the same records as
+`url status1,status2` rows, one per line, for flip-flopped-page triage.
 
 ## Screenshots
 

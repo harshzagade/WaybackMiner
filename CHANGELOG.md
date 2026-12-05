@@ -4,6 +4,17 @@ All notable changes to WaybackMiner are documented here.
 
 ## [Unreleased]
 ### Added
+- Response-size percentiles: the `[=] Response sizes` section now shows
+  the median and p90 CDX `length` in bytes (nearest-rank over the
+  deduped URLs with a recorded length, so one huge dump does not hide
+  the typical response size); the `--json` report carries them under the
+  `size_percentiles` key as median/p90/count records, empty when no URL
+  has a usable length.
+- `--dump-status-changes FILE`: dump the status-changes records (url +
+  comma-joined statuses) to a file, mirroring `--dump-shared`, for
+  flip-flopped-page triage; the bucket holds at most 10 rows and is
+  empty when no URL spans two or more status codes, in which case an
+  empty file is written.
 - `--stale-since DATE`: list every URL whose last capture is before the
   given date (oldest first, no top-10 cap) as a threshold-based
   abandoned-pages view, mirroring the top-10 stale-captures section; the

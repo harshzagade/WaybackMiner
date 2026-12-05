@@ -436,6 +436,22 @@ def _size_band(length):
     return ">1MB"
 
 
+def _percentile(sorted_values, pct):
+    """P-th percentile of an ascending list, nearest-rank method.
+
+    rank = ceil(pct / 100 * n), clamped to [1, n], so the result is
+    always an actual observation from the data — the median of an
+    even-sized set is the lower middle value, not an interpolated
+    average. Returns None for an empty input.
+    """
+    if not sorted_values:
+        return None
+    n = len(sorted_values)
+    rank = (pct * n + 99) // 100  # ceil(pct / 100 * n) in integer math
+    index = max(1, min(rank, n)) - 1
+    return sorted_values[index]
+
+
 def _url_depth(url):
     """Number of path segments in a URL (depth 0 = the bare host).
 
@@ -958,10 +974,21 @@ def analyze(entries, include_exts=None, exclude_exts=None,
     band_order = [label for _bound, label in SIZE_BANDS] + [">1MB", "?"]
     buckets["size_bands"] = {b: band_counts[b] for b in band_order
                              if b in band_counts}
+    # response-size percentiles: median and p90 of the deduped per-URL
+    # CDX lengths (first length wins, length-less URLs excluded), so one
+    # huge dump does not hide the typical response size; empty when no
+    # URL has a usable length, so the summary line hides like the other
+    # empty buckets
+    lengths = sorted(url_length.values())
+    buckets["size_percentiles"] = (
+        {"median": _percentile(lengths, 50),
+         "p90": _percentile(lengths, 90),
+         "count": len(lengths)} if lengths else {})
     for k in buckets:
         if k not in ("param_names", "timeline", "url_status", "subdomains",
                      "statuses", "depths", "years", "extensions",
                      "mimetypes", "schemes", "size_bands",
+                     "size_percentiles",
                      "first_segments", "param_freq",
                      "largest_captures", "longest_urls", "most_captured", "stale",
                      "newest", "capture_gaps", "status_changes",
@@ -1271,6 +1298,18 @@ def render_most_captured_rows(records):
     return [f"{r['url']} {r['captures']}" for r in records]
 
 
+def render_status_changes_rows(records):
+    """Format status-changes records as 'url status1,status2' rows, in
+    the given order — the row shape the --dump-status-changes file
+    writes, so a pipeline gets the URL and the comma-joined set of HTTP
+    status codes its captures spanned (a bare URL list would lose the
+    status-change detail that makes the bucket useful for triage).
+    Statuses are already in numeric-asc order with '?' last, matching
+    the bucket's own ordering from analyze().
+    """
+    return [f"{r['url']} {','.join(r['statuses'])}" for r in records]
+
+
 def print_report(buckets, js_only=False, params_only=False, interesting_only=False,
                json_only=False, subdomains_only=False, csv_only=False,
                snapshot_links=False, timeline_only=False, stale_since=None):
@@ -1424,6 +1463,10 @@ def print_report(buckets, js_only=False, params_only=False, interesting_only=Fal
         print("\n[=] Response sizes (deduped URLs per CDX length band):")
         for band, count in buckets["size_bands"].items():
             print(f"  {count:>6}  {band}")
+        if buckets["size_percentiles"]:
+            pct = buckets["size_percentiles"]
+            print(f"  median {pct['median']} bytes, p90 {pct['p90']} bytes "
+                  f"(n={pct['count']} with a recorded length)")
     if buckets["digest_clusters"]:
         print("\n[=] Duplicate content (same CDX digest, multiple URLs):")
         for cluster in buckets["digest_clusters"][:10]:
@@ -1611,6 +1654,21 @@ def main(argv=None):
                          "--dump-shared / --dump-longest / --dump-canonical / "
                          "--dump-gaps, for most-frequently re-captured-page "
                          "triage; the bucket holds at most 10 rows")
+    ap.add_argument("--dump-status-changes",
+                    dest="dump_status_changes",
+                    metavar="FILE",
+                    help="write the status-changes bucket to FILE, one "
+                         "'url status1,status2' row per line (the URL and "
+                         "its comma-joined status codes, statuses numeric "
+                         "asc with '?' last), mirroring --dump-stale / "
+                         "--dump-newest / --dump-drift / --dump-shared / "
+                         "--dump-longest / --dump-canonical / --dump-gaps / "
+                         "--dump-most-captured, for flip-flopped-page "
+                         "triage; the bucket holds at most 10 rows and is "
+                         "empty when no URL spans two or more status codes "
+                         "(the default --collapse urlkey yields one row per "
+                         "URL, so it only bites with --collapse digest), "
+                         "in which case an empty file is written")
     ap.add_argument("--ext", type=parse_extensions, default=None,
                     metavar="EXTS",
                     help="comma-separated file extensions to keep, e.g. "
@@ -1769,7 +1827,10 @@ def main(argv=None):
                          render_gap_rows(buckets["capture_gaps"])),
                         (args.dump_most_captured,
                          render_most_captured_rows(
-                             buckets["most_captured"]))):
+                             buckets["most_captured"])),
+                        (args.dump_status_changes,
+                         render_status_changes_rows(
+                             buckets["status_changes"]))):
         if path is None:
             continue
         try:
