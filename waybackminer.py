@@ -1310,6 +1310,18 @@ def render_status_changes_rows(records):
     return [f"{r['url']} {','.join(r['statuses'])}" for r in records]
 
 
+def render_digest_rows(records):
+    """Format digest-clusters records as 'digest count url1,url2' rows, in
+    the given order — the row shape the --dump-digest file writes, so a
+    pipeline gets the digest, how many URLs share it, and which URLs (a
+    bare digest list would lose the cluster detail that makes the bucket
+    useful for triage). Count descending then digest ascending comes from
+    analyze().
+    """
+    return [f"{r['digest']} {r['count']} {','.join(r['urls'])}"
+            for r in records]
+
+
 def print_report(buckets, js_only=False, params_only=False, interesting_only=False,
                json_only=False, subdomains_only=False, csv_only=False,
                snapshot_links=False, timeline_only=False, stale_since=None):
@@ -1669,6 +1681,20 @@ def main(argv=None):
                          "(the default --collapse urlkey yields one row per "
                          "URL, so it only bites with --collapse digest), "
                          "in which case an empty file is written")
+    ap.add_argument("--dump-digest",
+                    dest="dump_digest",
+                    metavar="FILE",
+                    help="write the digest-clusters bucket to FILE, one "
+                         "'digest count url1,url2' row per line (digest, "
+                         "count, comma-joined member URLs, largest cluster "
+                         "first), mirroring --dump-stale / --dump-newest / "
+                         "--dump-drift / --dump-shared / --dump-longest / "
+                         "--dump-canonical / --dump-gaps / "
+                         "--dump-most-captured / --dump-status-changes, for "
+                         "duplicate-content triage; the bucket holds at most "
+                         "10 rows and is empty when no digest is shared by "
+                         "two or more URLs, in which case an empty file is "
+                         "written")
     ap.add_argument("--ext", type=parse_extensions, default=None,
                     metavar="EXTS",
                     help="comma-separated file extensions to keep, e.g. "
@@ -1830,7 +1856,10 @@ def main(argv=None):
                              buckets["most_captured"])),
                         (args.dump_status_changes,
                          render_status_changes_rows(
-                             buckets["status_changes"]))):
+                             buckets["status_changes"])),
+                        (args.dump_digest,
+                         render_digest_rows(
+                             buckets["digest_clusters"]))):
         if path is None:
             continue
         try:

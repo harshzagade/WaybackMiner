@@ -2257,6 +2257,76 @@ class TestBucketDumps(unittest.TestCase):
             self.assertEqual(rc, 2)
             self.assertIn("could not write", err.getvalue())
 
+    def test_dump_digest_writes_digest_count_and_url_rows(self):
+        import os, tempfile
+        entries = [
+            {"original": "http://example.com/a", "statuscode": "200",
+             "digest": "BBB"},
+            {"original": "http://example.com/b", "statuscode": "200",
+             "digest": "BBB"},
+            {"original": "http://example.com/c", "statuscode": "200",
+             "digest": "BBB"},
+            {"original": "http://example.com/x", "statuscode": "200",
+             "digest": "AAA"},
+            {"original": "http://example.com/y", "statuscode": "200",
+             "digest": "AAA"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "digest.txt")
+            with mock.patch("waybackminer.fetch_cdx",
+                            return_value=entries):
+                self.assertEqual(self._run(["--dump-digest", path],
+                                           tmp), 0)
+            with open(path, encoding="utf-8") as fh:
+                # largest cluster first; member URLs comma-joined, no spaces
+                self.assertEqual(
+                    fh.read(),
+                    "BBB 3 http://example.com/a,http://example.com/b,"
+                    "http://example.com/c\n"
+                    "AAA 2 http://example.com/x,http://example.com/y\n")
+
+    @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
+    def test_dump_digest_empty_bucket_writes_empty_file(self, _):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "digest.txt")
+            # the SAMPLE_CDX fixture carries no digest field at all, so
+            # the bucket is empty and the dump is an empty file
+            self.assertEqual(self._run(["--dump-digest", path], tmp), 0)
+            with open(path, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "")
+
+    def test_dump_digest_works_alongside_json_mode(self):
+        import os, tempfile
+        entries = [
+            {"original": "http://example.com/a", "statuscode": "200",
+             "digest": "DUP1"},
+            {"original": "http://example.com/b", "statuscode": "200",
+             "digest": "DUP1"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "digest.txt")
+            with mock.patch("waybackminer.fetch_cdx",
+                            return_value=entries):
+                self.assertEqual(self._run(["--json", "--dump-digest",
+                                            path], tmp), 0)
+            with open(path, encoding="utf-8") as fh:
+                first = fh.readline()
+            self.assertEqual(
+                first,
+                "DUP1 2 http://example.com/a,http://example.com/b\n")
+
+    @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
+    def test_dump_digest_unwritable_path_returns_2(self, _):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = os.path.join(tmp, "missing-dir", "digest.txt")
+            err = io.StringIO()
+            with mock.patch("sys.stderr", err):
+                rc = self._run(["--dump-digest", bad], tmp)
+            self.assertEqual(rc, 2)
+            self.assertIn("could not write", err.getvalue())
+
     @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
     def test_dump_unwritable_path_returns_2(self, _):
         import os, tempfile
