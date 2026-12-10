@@ -65,6 +65,7 @@ python3 waybackminer.py example.com --dump-gaps gaps.txt  # capture gaps: 'url f
 python3 waybackminer.py example.com --dump-most-captured most.txt  # most-captured URLs: 'url captures' rows, most captures first
 python3 waybackminer.py example.com --dump-status-changes sc.txt  # status changes: 'url status1,status2' rows
 python3 waybackminer.py example.com --dump-digest digest.txt  # digest clusters: 'digest count url1,url2' rows, largest first
+python3 waybackminer.py example.com --dump-largest largest.txt  # largest captures: 'url length' rows, largest first
 python3 waybackminer.py example.com --exclude-host blog.example.com  # drop one subdomain's captures
 python3 waybackminer.py example.com --exclude-path /admin/  # drop captures under a path prefix
 python3 waybackminer.py example.com --min-depth 2 --max-depth 3  # keep only depth 2-3 URLs
@@ -175,7 +176,8 @@ It also lists the largest archived responses (a `[=] Largest captures`
 section, top 10 by CDX `length` in bytes, length desc) so heavy payloads
 such as large dumps stand out; the `--json` report carries the same
 records under the `largest_captures` key. Captures with no usable length
-are skipped.
+are skipped. The `--dump-largest FILE` flag writes the same records as
+`url length` rows, one per line, largest first, for heavy-payload triage.
 
 It also lists the longest archived URLs (a `[=] Longest URLs` section,
 top 10 by character length, length desc) so deep parameterized URLs

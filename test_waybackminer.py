@@ -2327,6 +2327,78 @@ class TestBucketDumps(unittest.TestCase):
             self.assertEqual(rc, 2)
             self.assertIn("could not write", err.getvalue())
 
+    def test_dump_largest_writes_url_and_length_rows(self):
+        import os, tempfile
+        entries = [
+            {"original": "http://example.com/small", "statuscode": "200",
+             "timestamp": "20240101000000", "length": "100"},
+            {"original": "http://example.com/huge", "statuscode": "200",
+             "timestamp": "20240102000000", "length": "2000"},
+            {"original": "http://example.com/tie-b", "statuscode": "200",
+             "timestamp": "20240103000000", "length": "500"},
+            {"original": "http://example.com/tie-a", "statuscode": "200",
+             "timestamp": "20240104000000", "length": "500"},
+            {"original": "http://example.com/nolength", "statuscode": "200",
+             "timestamp": "20240105000000"},
+            {"original": "http://example.com/badlen", "statuscode": "200",
+             "timestamp": "20240106000000", "length": "n/a"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "largest.txt")
+            with mock.patch("waybackminer.fetch_cdx",
+                            return_value=entries):
+                self.assertEqual(self._run(["--dump-largest", path],
+                                           tmp), 0)
+            with open(path, encoding="utf-8") as fh:
+                # largest first; the 500 tie breaks URL-asc; the
+                # length-less and non-numeric rows are skipped
+                self.assertEqual(
+                    fh.read(),
+                    "http://example.com/huge 2000\n"
+                    "http://example.com/tie-a 500\n"
+                    "http://example.com/tie-b 500\n"
+                    "http://example.com/small 100\n")
+
+    @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
+    def test_dump_largest_empty_bucket_writes_empty_file(self, _):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "largest.txt")
+            # the SAMPLE_CDX fixture carries no length field at all, so
+            # the bucket is empty and the dump is an empty file
+            self.assertEqual(self._run(["--dump-largest", path], tmp), 0)
+            with open(path, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "")
+
+    def test_dump_largest_works_alongside_json_mode(self):
+        import os, tempfile
+        entries = [
+            {"original": "http://example.com/mid", "statuscode": "200",
+             "timestamp": "20240101000000", "length": "750"},
+            {"original": "http://example.com/top", "statuscode": "200",
+             "timestamp": "20240102000000", "length": "4096"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "largest.txt")
+            with mock.patch("waybackminer.fetch_cdx",
+                            return_value=entries):
+                self.assertEqual(self._run(["--json", "--dump-largest",
+                                            path], tmp), 0)
+            with open(path, encoding="utf-8") as fh:
+                first = fh.readline()
+            self.assertEqual(first, "http://example.com/top 4096\n")
+
+    @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
+    def test_dump_largest_unwritable_path_returns_2(self, _):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = os.path.join(tmp, "missing-dir", "largest.txt")
+            err = io.StringIO()
+            with mock.patch("sys.stderr", err):
+                rc = self._run(["--dump-largest", bad], tmp)
+            self.assertEqual(rc, 2)
+            self.assertIn("could not write", err.getvalue())
+
     @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
     def test_dump_unwritable_path_returns_2(self, _):
         import os, tempfile

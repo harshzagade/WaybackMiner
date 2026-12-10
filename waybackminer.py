@@ -1322,6 +1322,15 @@ def render_digest_rows(records):
             for r in records]
 
 
+def render_largest_rows(records):
+    """Format largest-captures records as 'url length' rows, in the given
+    order — the row shape the --dump-largest file writes, so a pipeline
+    gets both the URL and its CDX response size in bytes (a bare URL list
+    would lose the ranking that makes the bucket useful for triage).
+    """
+    return [f"{r['url']} {r['length']}" for r in records]
+
+
 def print_report(buckets, js_only=False, params_only=False, interesting_only=False,
                json_only=False, subdomains_only=False, csv_only=False,
                snapshot_links=False, timeline_only=False, stale_since=None):
@@ -1695,6 +1704,19 @@ def main(argv=None):
                          "10 rows and is empty when no digest is shared by "
                          "two or more URLs, in which case an empty file is "
                          "written")
+    ap.add_argument("--dump-largest",
+                    dest="dump_largest",
+                    metavar="FILE",
+                    help="write the largest-captures bucket to FILE, one "
+                         "'url length' row per line (the URL and its CDX "
+                         "response size in bytes, largest first), mirroring "
+                         "--dump-stale / --dump-newest / --dump-drift / "
+                         "--dump-shared / --dump-longest / --dump-canonical / "
+                         "--dump-gaps / --dump-most-captured / "
+                         "--dump-status-changes / --dump-digest, for "
+                         "heavy-payload triage; the bucket holds at most "
+                         "10 rows, and an empty archived set or no captures "
+                         "with a usable length writes an empty file")
     ap.add_argument("--ext", type=parse_extensions, default=None,
                     metavar="EXTS",
                     help="comma-separated file extensions to keep, e.g. "
@@ -1859,7 +1881,10 @@ def main(argv=None):
                              buckets["status_changes"])),
                         (args.dump_digest,
                          render_digest_rows(
-                             buckets["digest_clusters"]))):
+                             buckets["digest_clusters"])),
+                        (args.dump_largest,
+                         render_largest_rows(
+                             buckets["largest_captures"]))):
         if path is None:
             continue
         try:

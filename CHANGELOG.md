@@ -4,6 +4,7 @@ All notable changes to WaybackMiner are documented here.
 
 ## [Unreleased]
 ### Added
+- `--dump-largest FILE`: dump the largest-captures records (url + CDX response size in bytes) to a file, mirroring `--dump-longest`, for heavy-payload triage; the bucket holds at most 10 rows and is empty when no capture has a usable length, in which case an empty file is written.
 - `--dump-digest FILE`: dump the digest-cluster records (digest + count + member URLs) to a file, mirroring `--dump-canonical`, for duplicate-content triage; the bucket holds at most 10 rows and is empty when no digest is shared by two or more URLs, in which case an empty file is written.
 - Response-size percentiles: the `[=] Response sizes` section now shows
   the median and p90 CDX `length` in bytes (nearest-rank over the
