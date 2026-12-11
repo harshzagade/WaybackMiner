@@ -1717,6 +1717,19 @@ def main(argv=None):
                          "heavy-payload triage; the bucket holds at most "
                          "10 rows, and an empty archived set or no captures "
                          "with a usable length writes an empty file")
+    ap.add_argument("--dump-stale-since",
+                    dest="dump_stale_since",
+                    metavar="FILE",
+                    help="write the stale-since records to FILE, one "
+                         "'url last_seen' row per line (oldest first), "
+                         "mirroring --dump-stale / --dump-newest / "
+                         "--dump-drift / --dump-shared / --dump-longest / "
+                         "--dump-canonical / --dump-gaps / "
+                         "--dump-most-captured / --dump-status-changes / "
+                         "--dump-digest / --dump-largest, for "
+                         "threshold-based abandoned-page triage; the bucket "
+                         "is empty unless --stale-since is also given, in "
+                         "which case an empty file is written")
     ap.add_argument("--ext", type=parse_extensions, default=None,
                     metavar="EXTS",
                     help="comma-separated file extensions to keep, e.g. "
@@ -1884,7 +1897,10 @@ def main(argv=None):
                              buckets["digest_clusters"])),
                         (args.dump_largest,
                          render_largest_rows(
-                             buckets["largest_captures"]))):
+                             buckets["largest_captures"])),
+                        (args.dump_stale_since,
+                         render_timestamped_rows(
+                             buckets["stale_since"]))):
         if path is None:
             continue
         try:

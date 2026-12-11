@@ -66,6 +66,7 @@ python3 waybackminer.py example.com --dump-most-captured most.txt  # most-captur
 python3 waybackminer.py example.com --dump-status-changes sc.txt  # status changes: 'url status1,status2' rows
 python3 waybackminer.py example.com --dump-digest digest.txt  # digest clusters: 'digest count url1,url2' rows, largest first
 python3 waybackminer.py example.com --dump-largest largest.txt  # largest captures: 'url length' rows, largest first
+python3 waybackminer.py example.com --stale-since 2020 --dump-stale-since stale-since.txt  # stale-since records: 'url last_seen' rows, oldest first
 python3 waybackminer.py example.com --exclude-host blog.example.com  # drop one subdomain's captures
 python3 waybackminer.py example.com --exclude-path /admin/  # drop captures under a path prefix
 python3 waybackminer.py example.com --min-depth 2 --max-depth 3  # keep only depth 2-3 URLs
@@ -262,7 +263,9 @@ under the `stale` key. With `--stale-since DATE` the summary instead lists
 every URL whose last capture is before that date (a `[~] Stale since ...`
 section, oldest first, no top-10 cap) for threshold-based abandoned-pages
 triage; the same records are in the `--json` report under the
-`stale_since` key. A `[+] Newest captures` section mirrors it with
+`stale_since` key. The `--dump-stale-since FILE` flag writes the same
+records as `url last_seen` rows, one per line, oldest first, for
+threshold-based abandoned-page triage. A `[+] Newest captures` section mirrors it with
 the URLs whose last capture is the newest (the pages still being
 re-crawled); the same top-10 is under the `newest` key.
 

@@ -2399,6 +2399,76 @@ class TestBucketDumps(unittest.TestCase):
             self.assertEqual(rc, 2)
             self.assertIn("could not write", err.getvalue())
 
+    def test_dump_stale_since_writes_url_and_last_seen_rows(self):
+        import os, tempfile
+        entries = [
+            {"original": "http://example.com/old1", "statuscode": "200",
+             "timestamp": "20210315120000"},
+            {"original": "http://example.com/old2", "statuscode": "200",
+             "timestamp": "20220601000000"},
+            {"original": "http://example.com/boundary", "statuscode": "200",
+             "timestamp": "20230101000000"},  # exactly at bound — NOT included
+            {"original": "http://example.com/new1", "statuscode": "200",
+             "timestamp": "20231005000000"},
+            {"original": "http://example.com/new2", "statuscode": "200",
+             "timestamp": "20240210000000"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "stale-since.txt")
+            with mock.patch("waybackminer.fetch_cdx",
+                            return_value=entries):
+                self.assertEqual(
+                    self._run(["--stale-since", "2023",
+                               "--dump-stale-since", path], tmp), 0)
+            with open(path, encoding="utf-8") as fh:
+                # only pre-2023 rows, oldest first; boundary row excluded
+                self.assertEqual(
+                    fh.read(),
+                    "http://example.com/old1 20210315120000\n"
+                    "http://example.com/old2 20220601000000\n")
+
+    @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
+    def test_dump_stale_since_empty_bucket_writes_empty_file(self, _):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "stale-since.txt")
+            # no --stale-since given, so the bucket is empty
+            self.assertEqual(
+                self._run(["--dump-stale-since", path], tmp), 0)
+            with open(path, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "")
+
+    def test_dump_stale_since_works_alongside_json_mode(self):
+        import os, tempfile
+        entries = [
+            {"original": "http://example.com/early", "statuscode": "200",
+             "timestamp": "20210101000000"},
+            {"original": "http://example.com/later", "statuscode": "200",
+             "timestamp": "20220601000000"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "stale-since.txt")
+            with mock.patch("waybackminer.fetch_cdx",
+                            return_value=entries):
+                self.assertEqual(
+                    self._run(["--json", "--stale-since", "2023",
+                               "--dump-stale-since", path], tmp), 0)
+            with open(path, encoding="utf-8") as fh:
+                first = fh.readline()
+            self.assertEqual(first, "http://example.com/early 20210101000000\n")
+
+    @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
+    def test_dump_stale_since_unwritable_path_returns_2(self, _):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = os.path.join(tmp, "missing-dir", "stale-since.txt")
+            err = io.StringIO()
+            with mock.patch("sys.stderr", err):
+                rc = self._run(["--stale-since", "2023",
+                                "--dump-stale-since", bad], tmp)
+            self.assertEqual(rc, 2)
+            self.assertIn("could not write", err.getvalue())
+
     @mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen)
     def test_dump_unwritable_path_returns_2(self, _):
         import os, tempfile
